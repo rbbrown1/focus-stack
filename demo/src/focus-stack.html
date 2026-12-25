@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Stack</title>
+<meta name="description" content="Stack a focus bracket into one sharp photo, in your browser (Rust + WebAssembly). One file, works offline.">
+<!--
+  focus-stack __VERSION__: the focus-stack library compiled to WebAssembly, with a small page around it.
+  Built by scripts/build-demo.sh from demo/src/focus-stack.html; edit that, not demo/focus-stack.html.
+
+__LICENSE__
+
+  The module includes compiled code from these Rust crates (name, version, licence); see THIRD-PARTY-NOTICES.md:
+  __CRATES__
+-->
+<style>
+  :root { --bg: #fafafa; --fg: #1a1a1a; --muted: #6b6b6b; --line: #e2e2e2; --card: #fff; --accent: #1a1a1a; --accent-fg: #fff; --drop: #f0f0f0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121212; --fg: #ececec; --muted: #9a9a9a; --line: #2c2c2c; --card: #1a1a1a; --accent: #ececec; --accent-fg: #121212; --drop: #202020; } }
+  :root[data-theme="dark"] { --bg: #121212; --fg: #ececec; --muted: #9a9a9a; --line: #2c2c2c; --card: #1a1a1a; --accent: #ececec; --accent-fg: #121212; --drop: #202020; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  #drop { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 16px; border: 1.5px dashed var(--line); border-radius: 12px; background: var(--drop); text-align: center; }
+  #drop.over { border-color: var(--fg); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  button, select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  #files { color: var(--muted); font-size: 13px; min-height: 1.2em; word-break: break-word; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 20px 0 0; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .row .go { margin-left: auto; }
+  progress { width: 100%; height: 6px; margin-top: 20px; accent-color: var(--fg); }
+  #status { color: var(--muted); font-size: 13px; margin-top: 6px; min-height: 1.2em; }
+  #result { margin-top: 20px; display: none; }
+  #result img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: block; }
+  #result .buttons { justify-content: flex-start; margin-top: 12px; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 520px) { .row .go { margin-left: 0; width: 100%; } .row .go button { width: 100%; } .row label { flex: 1 1 40%; } .row select { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Focus Stack</h1>
+  <p class="sub">Runs on your device: your photos never leave the browser.</p>
+
+  <div id="drop">
+    <div class="buttons">
+      <button class="primary" id="pick">Choose photos</button>
+      <button id="sample">Try the sample</button>
+    </div>
+    <div id="files">or drop a focus bracket here (JPEG or PNG, in focus order by name)</div>
+    <input type="file" id="input" accept="image/jpeg,image/png" multiple hidden>
+  </div>
+
+  <div class="row">
+    <label>Method
+      <select id="method">
+        <option value="pmax">Pyramid</option>
+        <option value="hybrid">Hybrid</option>
+        <option value="dmap">Depth map</option>
+        <option value="hl">Highlights</option>
+      </select>
+    </label>
+    <label>Align
+      <select id="align">
+        <option value="ecc">Scale + shift</option>
+        <option value="shift">Shift</option>
+        <option value="none">None</option>
+      </select>
+    </label>
+    <label>Size
+      <select id="size">
+        <option value="0">Full</option>
+        <option value="24">24 MP</option>
+        <option value="12">12 MP</option>
+        <option value="6">6 MP</option>
+        <option value="2">2 MP</option>
+      </select>
+    </label>
+    <div class="go"><button class="primary" id="go" disabled>Stack</button></div>
+  </div>
+
+  <progress id="bar" value="0" max="1" hidden></progress>
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <div id="result">
+    <img id="out" alt="Stacked result">
+    <div class="buttons"><button class="primary" id="save">Download</button></div>
+  </div>
+
+  <footer><span id="engine">Loading…</span> · focus-stack __VERSION__</footer>
+</main>
+
+<!-- wasm-bindgen's glue (no-modules target), run inside the worker -->
+<script type="text/plain" id="glue">
+/*__GLUE__*/
+</script>
+
+<!-- The worker: runs the stack off the main thread so the page stays responsive. Created from a Blob URL, so it
+     needs no file next to the page (browsers will not load workers or modules from file://).
+     Messages in:  {type: "init", wasm}  -> {type: "ready", build, threads}
+                   {type: "stack", names | sample, method, align, maxPixels, format}
+                     -> {type: "need", i} for each photo, answered with {type: "frame", bitmap} (decoded on the page:
+                        Safari will not read a page's files from a worker on file://),
+                        {type: "progress", done, total, pass}, then {type: "done", blob, width, height, ms, memory}
+                   any failure           -> {type: "error", message} -->
+<script type="text/plain" id="worker">
+let mod, gotFrame;
+
+async function init(wasm) {
+  await wasm_bindgen({ module_or_path: wasm });
+  mod = wasm_bindgen;
+  return { type: "ready", build: mod.build(), threads: mod.threads() };
+}
+
+// Photo i as RGBA at most maxPixels (scaled down to fit), decoded by the browser on the page (EXIF orientation applied).
+async function decode(i, maxPixels) {
+  const got = new Promise((resolve) => { gotFrame = resolve; });
+  postMessage({ type: "need", i });
+  const { bitmap: bmp, error } = await got;
+  if (error) throw new Error(error);
+  let { width: w, height: h } = bmp;
+  if (maxPixels && w * h > maxPixels) { const s = Math.sqrt(maxPixels / (w * h)); w = Math.max(1, Math.floor(w * s)); h = Math.max(1, Math.floor(h * s)); }
+  const c = new OffscreenCanvas(w, h);
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  return { w, h, rgba: g.getImageData(0, 0, w, h).data };
+}
+
+async function stack({ names, sample, method, align, maxPixels, format }) {
+  const t0 = performance.now();
+  const o = new mod.StackOptions(); o.method = method; o.align = align;
+  const scene = sample && new mod.Sample(sample.w, sample.h);
+  const total = sample ? sample.n : names.length;
+  const frame = async (i) => sample ? { w: sample.w, h: sample.h, rgba: scene.frame(i, sample.n) } : decode(i, maxPixels);
+  let st, w, h, pass = 1;
+  for (;;) {
+    for (let i = 0; i < total; i++) {
+      const f = await frame(i);
+      if (!st) { ({ w, h } = f); st = new mod.Stack(w, h, o); }
+      if (f.w !== w || f.h !== h) throw new Error(`${names[i]}: ${f.w}×${f.h}, the first photo is ${w}×${h}`);
+      st.addRgba(f.rgba);
+      postMessage({ type: "progress", done: i + 1, total, pass });
+    }
+    if (!st.endPass()) break;
+    pass++;
+  }
+  const rgba = st.finish(); st.free(); if (scene) scene.free();
+  const c = new OffscreenCanvas(w, h);
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length), w, h), 0, 0);
+  const blob = await c.convertToBlob(format === "png" ? { type: "image/png" } : { type: "image/jpeg", quality: 0.95 });
+  return { type: "done", blob, width: w, height: h, ms: performance.now() - t0, memory: mod.memoryBytes() };
+}
+
+onmessage = async ({ data }) => {
+  if (data.type === "frame") { gotFrame(data); return; }
+  try {
+    if (data.type === "init") postMessage(await init(data.wasm));
+    else if (data.type === "stack") postMessage(await stack(data));
+  } catch (e) {
+    // out of memory aborts the module (a Rust panic is a trap: "unreachable")
+    const m = String((e && e.message) || e);
+    postMessage({ type: "error", message: /unreachable|memory/i.test(m) ? "out of memory: choose a smaller Size" : m });
+  }
+};
+</script>
+
+<script>
+"use strict";
+// The WebAssembly module (scripts/build-demo.sh: the single-thread SIMD build, gzip, base64).
+const WASM = "__WASM__";
+
+const $ = (id) => document.getElementById(id);
+let engine, files = [], sample = null, resultUrl, resultName = "stacked.jpg", busy = false, wasmBytes;
+
+// Peak wasm memory per output pixel (measured with frames in flight, docs/wasm.md): a base plus, for dmap and hybrid,
+// 4 bytes per slice.
+const PER_PX = { pmax: 85, hl: 92, dmap: 45, hybrid: 95 };
+const PER_SLICE = { pmax: 0, hl: 0, dmap: 4, hybrid: 4 };
+const LIMIT = 4.0e9;   // wasm32 memory is at most 4 GB (measured: pmax fits 48 MP, hybrid 24 MP x 15)
+const mobile = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const limit = mobile ? 1.2e9 : LIMIT;   // phones and tablets give a tab far less
+const SAMPLE = { w: 1500, h: 1000, n: 5 };
+function fitPixels(method, n) { return Math.floor(limit / (PER_PX[method] + PER_SLICE[method] * n)); }
+
+function ready() { $("go").disabled = busy || !engine || (!sample && files.length < 2); }
+
+function setFiles(list) {
+  sample = null;
+  files = [...list].filter((f) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  $("files").textContent = files.length ? `${files.length} photos: ${files.map((f) => f.name).join(", ")}` : "No JPEG or PNG photos";
+  ready();
+}
+
+$("pick").onclick = () => $("input").click();
+$("input").onchange = (e) => setFiles(e.target.files);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); setFiles(e.dataTransfer.files); };
+$("sample").onclick = () => {
+  files = []; sample = SAMPLE;
+  $("files").textContent = `Sample: ${SAMPLE.n} synthetic slices, ${SAMPLE.w} × ${SAMPLE.h}, made on this device`;
+  ready();
+};
+
+// One request; `onProgress` sees the progress messages, the promise the final one.
+function call(worker, msg, onProgress) {
+  return new Promise((resolve, reject) => {
+    worker.onmessage = ({ data }) => {
+      if (data.type === "progress") onProgress && onProgress(data);
+      else if (data.type === "need") {
+        createImageBitmap(files[data.i], { imageOrientation: "from-image" }).then(
+          (bitmap) => worker.postMessage({ type: "frame", bitmap }, [bitmap]),
+          () => worker.postMessage({ type: "frame", error: `${files[data.i].name}: not a photo this browser can read` }));
+      } else if (data.type === "error") reject(new Error(data.message));
+      else resolve(data);
+    };
+    worker.onerror = (e) => { e.preventDefault && e.preventDefault(); reject(new Error(e.message || "the worker failed")); };
+    worker.postMessage(msg);
+  });
+}
+
+async function unpack() {
+  const bin = atob(WASM), gz = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
+  return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+let workerUrl;
+async function startEngine() {
+  if (!workerUrl) workerUrl = URL.createObjectURL(new Blob([$("glue").textContent, "\n", $("worker").textContent], { type: "text/javascript" }));
+  const worker = new Worker(workerUrl);
+  const r = await call(worker, { type: "init", wasm: wasmBytes.slice(0) });
+  return { worker, ...r };
+}
+
+$("go").onclick = async () => {
+  const method = $("method").value, align = $("align").value;
+  const format = location.hash === "#png" ? "png" : "jpg";   // #png: a lossless PNG instead of a JPEG (q 95)
+  let maxPixels = 0, note = "";
+  if (!sample) {
+    const first = await createImageBitmap(files[0]); const px = first.width * first.height; first.close();
+    maxPixels = Number($("size").value) * 1e6 || px;
+    const fit = fitPixels(method, files.length);
+    if (Math.min(px, maxPixels) > fit) { maxPixels = fit; note = ` · scaled to ${(fit / 1e6).toFixed(1)} MP to fit memory`; }
+    if (maxPixels >= px) maxPixels = 0;
+  }
+  busy = true; ready(); $("result").style.display = "none";
+  const bar = $("bar"); bar.hidden = false; bar.value = 0;
+  let passes = method === "pmax" ? 1 : 2;
+  try {
+    const r = await call(engine.worker, { type: "stack", names: sample ? null : files.map((f) => f.name), sample, method, align, maxPixels, format }, (p) => {
+      if (p.pass > passes) passes = p.pass;
+      bar.value = ((p.pass - 1) * p.total + p.done) / (passes * p.total);
+      $("status").textContent = `${sample ? "Slice" : "Photo"} ${p.done} of ${p.total}${passes > 1 ? ` · pass ${p.pass} of ${passes}` : ""}${note}`;
+    });
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = URL.createObjectURL(r.blob);
+    resultName = (sample ? "sample" : files[0].name.replace(/\.[^.]+$/, "")) + "-stacked." + format;
+    $("out").src = resultUrl;
+    $("result").style.display = "block";
+    bar.value = 1;
+    $("status").textContent = `${r.width} × ${r.height} · ${(r.ms / 1000).toFixed(1)} s${note}`;
+  } catch (e) {
+    $("status").textContent = "Failed: " + e.message;
+    // a failed module (out of memory) is not reusable: start a fresh one
+    engine.worker.terminate(); engine = null;
+    try { engine = await startEngine(); } catch (e2) { $("engine").textContent = "Could not start: " + e2.message; }
+  } finally { busy = false; bar.hidden = true; ready(); }
+};
+
+$("save").onclick = () => { const a = document.createElement("a"); a.href = resultUrl; a.download = resultName; a.click(); };
+
+// wasm SIMD (every current browser: Chrome 91, Firefox 89, Safari 16.4) and DecompressionStream (Safari 16.4, Firefox 113)
+const simdProbe = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+(async () => {
+  if (typeof WebAssembly !== "object" || !WebAssembly.validate(simdProbe) || typeof DecompressionStream !== "function" || typeof OffscreenCanvas !== "function")
+    throw new Error("this browser is too old (needs Chrome 91, Firefox 113, Safari 16.4 or later)");
+  wasmBytes = await unpack();
+  engine = await startEngine();
+  $("engine").textContent = "WebAssembly · SIMD · 1 thread";
+  ready();
+})().catch((e) => { $("engine").textContent = "Could not start: " + e.message; });
+</script>
+</body>
+</html>

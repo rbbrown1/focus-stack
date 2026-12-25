@@ -1,0 +1,19 @@
+[package]
+name = "focus-stack-ffi"
+description = "C ABI for focus-stack (include/focus_stack.h), built as a static library for an iOS / macOS XCFramework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "focus_stack_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+focus-stack = { path = "../focus-stack" }

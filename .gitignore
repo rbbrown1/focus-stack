@@ -1,0 +1,7 @@
+/target
+/build
+/result
+.DS_Store
+/crates/focus-stack-wasm/target
+/demo/pkg
+/sample

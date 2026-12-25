@@ -1,0 +1,24 @@
+[package]
+name = "focus-stack-cli"
+description = "Align and focus-stack a bracket of JPEG / PNG / TIFF frames into one JPEG / TIFF / PNG"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "focus-stack"
+path = "src/main.rs"
+
+[dependencies]
+focus-stack = { path = "../focus-stack" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
+
+[dev-dependencies]
+rayon = "1.12.0"

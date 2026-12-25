@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Stack Speed</title>
+<style>
+  :root { --bg: #fafafa; --fg: #1a1a1a; --muted: #6b6b6b; --line: #e2e2e2; --card: #fff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121212; --fg: #ececec; --muted: #9a9a9a; --line: #2c2c2c; --card: #1a1a1a; } }
+  :root[data-theme="dark"] { --bg: #121212; --fg: #ececec; --muted: #9a9a9a; --line: #2c2c2c; --card: #1a1a1a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  select, button { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
+  table { border-collapse: collapse; margin-top: 20px; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  #status { color: var(--muted); font-size: 13px; margin-top: 10px; min-height: 1.2em; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Speed test</h1>
+  <p>A synthetic focus bracket, made and stacked on your device. <a href="focus-stack.html">The demo</a></p>
+  <div class="row">
+    <label>Build <select id="variant"><option value="">Best</option><option>threads</option><option>simd</option><option>plain</option></select></label>
+    <label>Size <select id="size"><option value="2000x1500">3 MP</option><option value="4000x3000" selected>12 MP</option><option value="6000x4000">24 MP</option></select></label>
+    <label>Slices <select id="n"><option>8</option><option>15</option></select></label>
+    <label>Method <select id="method"><option>pmax</option><option>hybrid</option><option>dmap</option><option>hl</option></select></label>
+    <button id="run">Run</button>
+  </div>
+  <div id="status" role="status"></div>
+  <table><thead><tr><th>Build</th><th>Size</th><th>Slices</th><th>Method</th><th>Time</th><th>Memory</th></tr></thead><tbody id="rows"></tbody></table>
+</main>
+<script type="module">
+import { startEngine, bestVariant, call } from "./engine.js";
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+
+async function run(variant, w, h, n, method) {
+  const e = await startEngine(variant || bestVariant());
+  try {
+    const r = await call(e.worker, { type: "bench", w, h, n, method }, (p) => { $("status").textContent = `${e.build}: slice ${p.done} of ${p.total} · pass ${p.pass}`; });
+    const tr = document.createElement("tr");
+    for (const v of [e.build === "threads" ? `threads ×${e.threads}` : e.build, `${(w * h / 1e6).toFixed(0)} MP`, n, method, `${(r.ms / 1000).toFixed(2)} s`, `${(r.memory / 2 ** 20).toFixed(0)} MB`]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+    $("rows").append(tr); $("status").textContent = "";
+    return { ...r, threads: e.threads };
+  } finally { e.worker.terminate(); }
+}
+
+$("run").onclick = async () => {
+  const [w, h] = $("size").value.split("x").map(Number);
+  try { await run($("variant").value, w, h, Number($("n").value), $("method").value); } catch (err) { $("status").textContent = "Failed: " + err.message; }
+};
+
+// scripts/wasm-bench.mjs drives this page: ?variant=simd&w=4000&h=3000&n=8&method=pmax&report=1
+if (q.get("report")) {
+  const p = { variant: q.get("variant"), w: +q.get("w"), h: +q.get("h"), n: +q.get("n"), method: q.get("method") || "pmax" };
+  let body;
+  try { body = { ok: true, isolated: crossOriginIsolated, ...(await run(p.variant, p.w, p.h, p.n, p.method)) }; } catch (err) { body = { ok: false, isolated: crossOriginIsolated, ...p, error: String(err.message || err) }; }
+  await fetch("/__result", { method: "POST", body: JSON.stringify(body) });
+}
+</script>
+</body>
+</html>

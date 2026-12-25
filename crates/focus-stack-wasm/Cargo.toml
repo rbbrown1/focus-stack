@@ -1,0 +1,40 @@
+[package]
+name = "focus-stack-wasm"
+description = "focus-stack for WebAssembly (wasm-bindgen): stack a focus bracket in the browser"
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+authors = ["Robert Brown"]
+publish = false
+repository = "https://github.com/rbbrown1/focus-stack"
+keywords = ["focus-stacking", "image", "photography", "wasm", "webassembly"]
+categories = ["multimedia::images", "wasm"]
+
+# Its own workspace: built with nightly Rust for wasm32 (threads need -Z build-std), kept apart from the main
+# Cargo.lock. Build with scripts/build-wasm.sh (docs/wasm.md).
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["decode"]
+# JPEG / PNG decoding inside the module (decode(), Stack.addEncoded()); the demo decodes with the browser instead
+decode = ["dep:image"]
+# a rayon thread pool on Web Workers (wasm-bindgen-rayon); needs atomics + build-std and a cross-origin isolated page
+threads = ["dep:wasm-bindgen-rayon"]
+
+[dependencies]
+focus-stack = { path = "../focus-stack" }
+wasm-bindgen = "=0.2.130"
+rayon = "1.12.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-rayon = { version = "1.3", features = ["no-bundler"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,21 @@
+# Publishes the single-file demo (demo/focus-stack.html, as committed) to GitHub Pages as index.html. Manual only: run
+# it from the Actions tab once Pages is switched on (Settings > Pages > Source: GitHub Actions).
+name: Demo on Pages
+on: workflow_dispatch
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir _site && cp demo/focus-stack.html _site/index.html && cp demo/focus-stack.html _site/
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

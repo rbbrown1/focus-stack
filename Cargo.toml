@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/focus-stack", "crates/focus-stack-cli", "crates/focus-stack-ffi"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+authors = ["Robert Brown"]
+license = "MIT"
+publish = false
+repository = "https://github.com/rbbrown1/focus-stack"
+readme = "README.md"
+keywords = ["focus-stacking", "image", "photography", "macro", "pyramid"]
+categories = ["multimedia::images", "computer-vision", "command-line-utilities"]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# the tests stack real-size frames: build them optimised
+[profile.test]
+opt-level = 3
+[profile.dev.package."*"]
+opt-level = 3
